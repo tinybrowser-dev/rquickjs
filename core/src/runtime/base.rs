@@ -1,8 +1,9 @@
 //! QuickJS runtime related types.
 
 use super::{
-    opaque::RuntimeOpaque, raw::RawRuntime, CanCompileStrings, DynamicImportHandler,
-    InterruptHandler, MemoryUsage, PromiseHook, RejectionTracker, TimeZoneOffsetHandler,
+    opaque::RuntimeOpaque, raw::RawRuntime, CanCompileStrings, DateNowHandler,
+    DynamicImportHandler, InterruptHandler, MemoryUsage, PromiseHook, RejectionTracker,
+    TimeZoneOffsetHandler,
 };
 use crate::allocator::Allocator;
 #[cfg(feature = "loader")]
@@ -186,6 +187,17 @@ impl Runtime {
     pub fn set_time_zone_offset_handler(&self, handler: Option<TimeZoneOffsetHandler>) {
         unsafe {
             self.inner.lock().set_time_zone_offset_handler(handler);
+        }
+    }
+
+    /// Set a closure returning the current time value, a Unix timestamp in
+    /// milliseconds, for `Date.now()` and `new Date()`. A missing closure reads
+    /// the system clock.
+    /// <https://tc39.es/ecma262/#sec-date.now>
+    #[inline]
+    pub fn set_date_now_handler(&self, handler: Option<DateNowHandler>) {
+        unsafe {
+            self.inner.lock().set_date_now_handler(handler);
         }
     }
 

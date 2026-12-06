@@ -80,6 +80,17 @@ pub type TimeZoneOffsetHandler = Box<dyn Fn(i64) -> i32 + 'static>;
 #[cfg(feature = "parallel")]
 pub type TimeZoneOffsetHandler = Box<dyn Fn(i64) -> i32 + Send + 'static>;
 
+/// The type of the current time value handler. The return value is a Unix
+/// timestamp in milliseconds.
+/// <https://tc39.es/ecma262/#sec-date.now>
+#[cfg(not(feature = "parallel"))]
+pub type DateNowHandler = Box<dyn Fn() -> i64 + 'static>;
+/// The type of the current time value handler. The return value is a Unix
+/// timestamp in milliseconds.
+/// <https://tc39.es/ecma262/#sec-date.now>
+#[cfg(feature = "parallel")]
+pub type DateNowHandler = Box<dyn Fn() -> i64 + Send + 'static>;
+
 /// The type of the string compilation handler.
 #[cfg(not(feature = "parallel"))]
 pub type CanCompileStrings = Box<dyn for<'a> Fn(Ctx<'a>, &str) -> bool + 'static>;

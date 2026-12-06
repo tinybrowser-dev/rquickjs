@@ -17,8 +17,8 @@ use crate::{
 use super::{
     job_error::{self, JobError},
     opaque::RuntimeOpaque,
-    CanCompileStrings, DynamicImportHandler, InterruptHandler, PromiseHook, PromiseHookType,
-    RejectionTracker, TimeZoneOffsetHandler,
+    CanCompileStrings, DateNowHandler, DynamicImportHandler, InterruptHandler, PromiseHook,
+    PromiseHookType, RejectionTracker, TimeZoneOffsetHandler,
 };
 
 const DUMP_BYTECODE_FINAL: u64 = 0x01;
@@ -539,6 +539,35 @@ impl RawRuntime {
             qjs::JS_GetRuntimeOpaque(self.rt.as_ptr()),
         );
         self.get_opaque().set_time_zone_offset_handler(handler);
+    }
+
+    /// Set a closure returning the current time value, a Unix timestamp in
+    /// milliseconds. A missing closure reads the system clock.
+    /// <https://tc39.es/ecma262/#sec-date.now>
+    pub unsafe fn set_date_now_handler(&mut self, handler: Option<DateNowHandler>) {
+        unsafe extern "C" fn date_now_trampoline(opaque: *mut ::core::ffi::c_void) -> i64 {
+            // SAFETY: the runtime opaque outlives every call into QuickJS, and
+            // the handler is only installed with this non-null pointer.
+            let opaque = NonNull::new_unchecked(opaque).cast::<RuntimeOpaque>();
+
+            let catch_unwind = crate::util::catch_unwind(AssertUnwindSafe(move || {
+                opaque.as_ref().run_date_now_handler()
+            }));
+            match catch_unwind {
+                Ok(now) => now,
+                Err(panic) => {
+                    opaque.as_ref().set_panic(panic);
+                    0
+                }
+            }
+        }
+
+        qjs::JS_SetDateNowFunc(
+            self.rt.as_ptr(),
+            handler.as_ref().map(|_| date_now_trampoline as _),
+            qjs::JS_GetRuntimeOpaque(self.rt.as_ptr()),
+        );
+        self.get_opaque().set_date_now_handler(handler);
     }
 
     /// Set a closure which is called before the engine compiles a string from
