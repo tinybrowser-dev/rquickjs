@@ -123,6 +123,42 @@ fn main() {
     let out_dir = env::var("OUT_DIR").expect("No OUT_DIR env var is set by cargo");
     let out_dir = Path::new(&out_dir);
 
+    println!("cargo:rerun-if-env-changed=QUICKJS_TURBO_SDK_DIR");
+    if let Ok(sdk_dir) = env::var("QUICKJS_TURBO_SDK_DIR") {
+        let sdk = PathBuf::from(&sdk_dir);
+        let lib_dir = sdk.join("lib");
+        let inc_dir = sdk.join("include");
+        assert!(
+            lib_dir.join("libqjs.a").exists() || lib_dir.join("qjs.lib").exists(),
+            "QUICKJS_TURBO_SDK_DIR={} does not contain lib/libqjs.a or lib/qjs.lib",
+            sdk.display()
+        );
+        let atom_header = src_dir.join("quickjs-atom.h");
+        if atom_header.exists() {
+            println!("cargo:rerun-if-changed={}", atom_header.display());
+            fs::copy(&atom_header, out_dir.join("quickjs-atom.h")).unwrap();
+        }
+        println!("cargo:rerun-if-changed=quickjs.bind.h");
+        fs::copy("quickjs.bind.h", out_dir.join("quickjs.bind.h")).unwrap();
+        let defines: Vec<(String, Option<&str>)> = vec![("_GNU_SOURCE".into(), None)];
+        bindgen(
+            out_dir,
+            out_dir.join("quickjs.bind.h"),
+            &defines,
+            vec![
+                format!("-I{}", inc_dir.display()),
+                format!("-I{}", out_dir.display()),
+            ],
+        );
+        println!("cargo:rustc-link-search=native={}", lib_dir.display());
+        println!("cargo:rustc-link-lib=static=qjs");
+        if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+            println!("cargo:rustc-link-lib=m");
+            println!("cargo:rustc-link-lib=dl");
+        }
+        return;
+    }
+
     let header_files = [
         "builtin-array-fromasync.h",
         "builtin-iterator-zip-keyed.h",
