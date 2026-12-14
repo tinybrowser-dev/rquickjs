@@ -83,6 +83,32 @@ impl Default for EvalOptions {
 #[derive(Clone, Debug)]
 pub struct CompiledScript(Box<[u8]>);
 
+impl CompiledScript {
+    /// Wrap bytecode that [`Ctx::compile_script`] or [`Ctx::compile_script_with_source`] wrote,
+    /// for example after it was stored outside this process.
+    ///
+    /// QuickJS does not validate bytecode, so only pass bytes that came from one of those methods
+    /// in a build of the same QuickJS version.
+    pub fn from_bytes(bytes: Box<[u8]>) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytecode.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// Size of the bytecode in bytes.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the bytecode is empty.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// Context in use, passed to [`Context::with`].
 #[derive(Debug)]
 pub struct Ctx<'js> {
@@ -208,10 +234,32 @@ impl<'js> Ctx<'js> {
     }
 
     /// Compile a script into QuickJS bytecode without executing it.
+    ///
+    /// The bytecode drops function source text, so `Function.prototype.toString` on functions it
+    /// defines no longer returns their source. Use [`Ctx::compile_script_with_source`] to keep it.
     pub fn compile_script<S: Into<Vec<u8>>>(
         &self,
         source: S,
         options: EvalOptions,
+    ) -> Result<CompiledScript> {
+        self.compile_script_flags(source, options, qjs::JS_WRITE_OBJ_STRIP_SOURCE)
+    }
+
+    /// Compile a script into QuickJS bytecode without executing it, keeping function source text
+    /// so that evaluating the bytecode behaves exactly like evaluating the source.
+    pub fn compile_script_with_source<S: Into<Vec<u8>>>(
+        &self,
+        source: S,
+        options: EvalOptions,
+    ) -> Result<CompiledScript> {
+        self.compile_script_flags(source, options, 0)
+    }
+
+    fn compile_script_flags<S: Into<Vec<u8>>>(
+        &self,
+        source: S,
+        options: EvalOptions,
+        strip: u32,
     ) -> Result<CompiledScript> {
         #[cfg(feature = "std")]
         let file_name = {
@@ -229,7 +277,7 @@ impl<'js> Ctx<'js> {
         let compiled = unsafe { self.eval_raw(source, file_name, flag)? };
         let mut len = MaybeUninit::uninit();
         let buf = unsafe {
-            let write_flags = (qjs::JS_WRITE_OBJ_BYTECODE | qjs::JS_WRITE_OBJ_STRIP_SOURCE) as i32;
+            let write_flags = (qjs::JS_WRITE_OBJ_BYTECODE | strip) as i32;
             let buf = qjs::JS_WriteObject(self.as_ptr(), len.as_mut_ptr(), compiled, write_flags);
             qjs::JS_FreeValue(self.as_ptr(), compiled);
             buf
@@ -968,6 +1016,37 @@ mod test {
             let res: String = ctx.eval("\"hi\0there\"").unwrap();
             assert_eq!(res, "hi\0there");
         })
+    }
+
+    #[test]
+    fn compile_script_with_source_keeps_function_source() {
+        use crate::{context::EvalOptions, CompiledScript, Context, Function, Runtime};
+
+        let source = "(function add(a, b) { return a + b; })";
+        let rt = Runtime::new().unwrap();
+        let ctx = Context::full(&rt).unwrap();
+        let (kept, stripped) = ctx
+            .with(|ctx| {
+                Ok::<_, crate::Error>((
+                    ctx.compile_script_with_source(source, EvalOptions::default())?,
+                    ctx.compile_script(source, EvalOptions::default())?,
+                ))
+            })
+            .unwrap();
+
+        let other = Context::full(&rt).unwrap();
+        other.with(|ctx| {
+            let to_string: Function = ctx.eval("(f) => Function.prototype.toString.call(f)").unwrap();
+            assert!(!kept.is_empty() && kept.len() > stripped.len());
+            let copy = CompiledScript::from_bytes(kept.as_bytes().into());
+            let f: Function = ctx.eval_compiled(&copy).unwrap();
+            assert_eq!(f.call::<_, i32>((2, 3)).unwrap(), 5);
+            let text: String = to_string.call((f,)).unwrap();
+            assert_eq!(text, "function add(a, b) { return a + b; }");
+            let f: Function = ctx.eval_compiled(&stripped).unwrap();
+            let text: String = to_string.call((f,)).unwrap();
+            assert!(text.contains("[native code]"), "{text}");
+        });
     }
 
     #[test]
