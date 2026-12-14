@@ -84,6 +84,20 @@ impl Default for EvalOptions {
 pub struct CompiledScript(Box<[u8]>);
 
 impl CompiledScript {
+    /// Wrap bytecode that [`Ctx::compile_script`] or [`Ctx::compile_script_with_source`] wrote,
+    /// for example after it was stored outside this process.
+    ///
+    /// QuickJS does not validate bytecode, so only pass bytes that came from one of those methods
+    /// in a build of the same QuickJS version.
+    pub fn from_bytes(bytes: Box<[u8]>) -> Self {
+        Self(bytes)
+    }
+
+    /// The bytecode.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
     /// Size of the bytecode in bytes.
     pub fn len(&self) -> usize {
         self.0.len()
@@ -1006,7 +1020,7 @@ mod test {
 
     #[test]
     fn compile_script_with_source_keeps_function_source() {
-        use crate::{context::EvalOptions, Context, Function, Runtime};
+        use crate::{context::EvalOptions, CompiledScript, Context, Function, Runtime};
 
         let source = "(function add(a, b) { return a + b; })";
         let rt = Runtime::new().unwrap();
@@ -1024,7 +1038,8 @@ mod test {
         other.with(|ctx| {
             let to_string: Function = ctx.eval("(f) => Function.prototype.toString.call(f)").unwrap();
             assert!(!kept.is_empty() && kept.len() > stripped.len());
-            let f: Function = ctx.eval_compiled(&kept).unwrap();
+            let copy = CompiledScript::from_bytes(kept.as_bytes().into());
+            let f: Function = ctx.eval_compiled(&copy).unwrap();
             assert_eq!(f.call::<_, i32>((2, 3)).unwrap(), 5);
             let text: String = to_string.call((f,)).unwrap();
             assert_eq!(text, "function add(a, b) { return a + b; }");
