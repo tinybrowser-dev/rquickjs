@@ -20,13 +20,13 @@ use core::{
 };
 
 #[cfg(feature = "futures")]
-use super::{schedular::SchedularPoll, spawner::Spawner};
+use super::{
+    schedular::{Listener, SchedularPoll},
+    spawner::Spawner,
+};
 
 #[cfg(feature = "futures")]
-use core::{
-    future::Future,
-    task::{Context, Waker},
-};
+use core::{future::Future, task::Context};
 
 /// Opaque book keeping data for Rust.
 pub(crate) struct RuntimeOpaque<'js> {
@@ -169,8 +169,8 @@ impl<'js> RuntimeOpaque<'js> {
     }
 
     #[cfg(feature = "futures")]
-    pub fn listen(&self, wake: Waker) {
-        unsafe { (*self.spawner().get()).listen(wake) };
+    pub fn listen(&self) -> Listener {
+        unsafe { (*self.spawner().get()).listen() }
     }
 
     #[cfg(feature = "futures")]
