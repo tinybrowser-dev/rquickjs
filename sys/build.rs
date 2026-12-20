@@ -421,6 +421,7 @@ where
         .blocklist_type("JSTimeZoneOffsetHandler")
         .blocklist_function("JS_SetDateNowFunc")
         .blocklist_type("JSDateNowFunc")
+        .blocklist_function("JS_ReseedRandom")
         .blocklist_item("JS_EVAL_FLAG_UNRESOLVED_MODULE")
         .blocklist_function("JS_GetModuleRequests")
         .blocklist_function("JS_GetModuleRequestAttributes")

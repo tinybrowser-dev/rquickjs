@@ -39,6 +39,11 @@ extern "C" {
     );
 }
 
+// https://tc39.es/ecma262/#sec-math.random
+extern "C" {
+    pub fn JS_ReseedRandom(rt: *mut JSRuntime, seed: u64);
+}
+
 // https://tc39.es/ecma262/#sec-HostLoadImportedModule
 pub const JS_EVAL_FLAG_UNRESOLVED_MODULE: u32 = 1 << 8;
 

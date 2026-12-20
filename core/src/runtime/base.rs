@@ -201,6 +201,19 @@ impl Runtime {
         }
     }
 
+    /// Replace the `Math.random()` state of every context of this runtime, in
+    /// creation order, with states derived from `seed`. The same seed gives
+    /// the same sequences; an embedder restoring a snapshotted runtime into
+    /// several instances passes a fresh seed to each so their sequences
+    /// diverge.
+    /// <https://tc39.es/ecma262/#sec-math.random>
+    #[inline]
+    pub fn reseed_random(&self, seed: u64) {
+        unsafe {
+            self.inner.lock().reseed_random(seed);
+        }
+    }
+
     /// Set a closure called before the engine compiles a string from JavaScript
     /// into code (`eval`, the `Function` constructor). The closure may refuse
     /// by raising a JS exception and returning `false`.

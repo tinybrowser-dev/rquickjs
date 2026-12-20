@@ -566,6 +566,13 @@ impl RawRuntime {
         self.get_opaque().set_date_now_handler(handler);
     }
 
+    /// Replace the `Math.random()` state of every context of this runtime, in
+    /// creation order, with states derived from `seed`.
+    /// <https://tc39.es/ecma262/#sec-math.random>
+    pub unsafe fn reseed_random(&mut self, seed: u64) {
+        qjs::JS_ReseedRandom(self.rt.as_ptr(), seed);
+    }
+
     /// Set a closure which is called before the engine compiles a string from
     /// JavaScript into code: `eval` (direct and indirect) and the `Function`
     /// constructor. Returning `true` allows compilation. Returning `false`
