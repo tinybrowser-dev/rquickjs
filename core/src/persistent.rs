@@ -1,4 +1,7 @@
-use crate::{qjs, Ctx, Error, FromJs, IntoJs, JsLifetime, Result, Value};
+use crate::{
+    class::{Trace, Tracer},
+    qjs, Ctx, Error, FromJs, IntoJs, JsLifetime, Result, Value,
+};
 
 use core::{
     fmt,
@@ -108,6 +111,20 @@ impl<T> Persistent<T> {
             return Err(Error::UnrelatedRuntime);
         }
         Ok(unsafe { Self::outlive_transmute::<'static, 'js, T>(self.value) })
+    }
+}
+
+/// A class that owns a `Persistent` traces it like any other value, so the GC can
+/// collect a cycle that runs through it. Trace a `Persistent` only from the one
+/// object that owns it.
+impl<'js, T> Trace<'js> for Persistent<T>
+where
+    T: Trace<'static>,
+{
+    fn trace<'a>(&self, tracer: Tracer<'a, 'js>) {
+        // SAFETY: the tracer belongs to the runtime that runs the GC, and only
+        // objects of that runtime are traced.
+        self.value.trace(unsafe { tracer.cast_js_lifetime() });
     }
 }
 
