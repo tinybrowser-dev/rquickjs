@@ -1,7 +1,7 @@
 #[cfg(feature = "futures")]
 use core::future::Future;
 
-use alloc::{boxed::Box, ffi::CString, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, ffi::CString, vec::Vec};
 use core::{
     any::Any,
     ffi::{c_char, CStr},
@@ -81,7 +81,25 @@ impl Default for EvalOptions {
 
 /// Compiled QuickJS script bytecode that can be evaluated in any [`Ctx`].
 #[derive(Clone, Debug)]
-pub struct CompiledScript(Box<[u8]>);
+pub struct CompiledScript(Cow<'static, [u8]>);
+
+impl CompiledScript {
+    /// Wrap bytecode that was compiled ahead of time and embedded in the binary.
+    ///
+    /// # Safety
+    ///
+    /// `bytes` must be the unmodified [`CompiledScript::as_bytes`] of a script compiled by the
+    /// same version of this crate, for a target with the same endianness. QuickJS does not
+    /// verify bytecode before running it.
+    pub const unsafe fn from_static(bytes: &'static [u8]) -> Self {
+        CompiledScript(Cow::Borrowed(bytes))
+    }
+
+    /// The serialized bytecode.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
 
 /// Context in use, passed to [`Context::with`].
 #[derive(Debug)]
@@ -239,11 +257,11 @@ impl<'js> Ctx<'js> {
         }
         let bytes = unsafe {
             let len = len.assume_init();
-            let bytes = core::slice::from_raw_parts(buf, len as usize).into();
+            let bytes = core::slice::from_raw_parts(buf, len as usize).to_vec();
             qjs::js_free(self.as_ptr(), buf.cast());
             bytes
         };
-        Ok(CompiledScript(bytes))
+        Ok(CompiledScript(Cow::Owned(bytes)))
     }
 
     /// Load and evaluate a script previously compiled with [`Ctx::compile_script`].
