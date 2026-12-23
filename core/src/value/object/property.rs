@@ -539,4 +539,34 @@ mod test {
             assert_eq!(ctx.eval::<i32, _>("o.attribute").unwrap(), 2);
         });
     }
+
+    #[test]
+    fn a_deferred_property_can_be_deferred_again_by_its_handler() {
+        let runtime = Runtime::new().unwrap();
+        runtime.set_deferred_property_handler(Box::new(|_ctx, object, _name, key| {
+            if key == 0 {
+                object.prop("value", Property::from(1).writable().configurable())
+            } else {
+                object.remove("value")?;
+                object.defer_prop("value", key - 1, true)
+            }
+        }));
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            for (source, expected) in [
+                ("o.value", 1),
+                ("Object.create(o).value", 1),
+                ("Object.getOwnPropertyDescriptor(o, 'value').value", 1),
+                ("o.value = 2; o.value", 2),
+                ("Object.create(o).value = 2; o.value", 1),
+                ("Object.defineProperty(o, 'value', { value: 3 }).value", 3),
+                ("delete o.value; 'value' in o ? 1 : 0", 0),
+            ] {
+                let object = Object::new(ctx.clone()).unwrap();
+                object.defer_prop("value", 2, true).unwrap();
+                ctx.globals().set("o", object).unwrap();
+                assert_eq!(ctx.eval::<i32, _>(source).unwrap(), expected, "{source}");
+            }
+        });
+    }
 }
