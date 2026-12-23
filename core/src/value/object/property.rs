@@ -505,9 +505,6 @@ mod test {
                 return Err(Exception::throw_type(&ctx, "not now"));
             }
             count.set(count.get() + 1);
-            if count.get() % 2 == 0 {
-                return Ok(());
-            }
             object.prop("value", 1)?;
             object.prop(
                 "attribute",
