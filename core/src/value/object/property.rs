@@ -51,6 +51,33 @@ impl<'js> Object<'js> {
         }
         Ok(())
     }
+
+    /// Define a configurable property that the handler of
+    /// [`Runtime::set_deferred_property_handler`](crate::Runtime::set_deferred_property_handler)
+    /// defines when something first reads, writes, redefines or deletes it.
+    ///
+    /// Testing for the property or enumerating it does not call the handler. `key` identifies the
+    /// property to the handler.
+    pub fn defer_prop<K>(&self, name: K, key: u32, enumerable: bool) -> Result<()>
+    where
+        K: IntoAtom<'js>,
+    {
+        let ctx = self.ctx();
+        let name = name.into_atom(ctx)?;
+        let res = unsafe {
+            qjs::JS_DefineDeferredProperty(
+                ctx.as_ptr(),
+                self.0.as_js_value(),
+                name.atom,
+                key,
+                enumerable,
+            )
+        };
+        if res < 0 {
+            return Err(self.0.ctx.raise_exception());
+        }
+        Ok(())
+    }
 }
 
 pub type PropertyFlags = qjs::c_int;
@@ -256,6 +283,7 @@ where
 #[cfg(test)]
 mod test {
     use crate::{object::*, *};
+    use std::{cell::Cell, rc::Rc};
 
     #[test]
     fn property_with_undefined() {
@@ -461,6 +489,57 @@ mod test {
             let s: StdString = obj.get("key").unwrap();
             assert_eq!(s, "");
             assert_eq!(val.lock().clone(), "");
+        });
+    }
+
+    #[test]
+    fn a_deferred_property_is_defined_on_first_use() {
+        let runtime = Runtime::new().unwrap();
+        let calls = Rc::new(Cell::new(0));
+        let count = Rc::clone(&calls);
+        let fail = Rc::new(Cell::new(false));
+        let failing = Rc::clone(&fail);
+        runtime.set_deferred_property_handler(Box::new(move |ctx, object, _name, key| {
+            assert_eq!(key, 7);
+            if failing.get() {
+                return Err(Exception::throw_type(&ctx, "not now"));
+            }
+            count.set(count.get() + 1);
+            if count.get() % 2 == 0 {
+                return Ok(());
+            }
+            object.prop("value", 1)?;
+            object.prop(
+                "attribute",
+                Accessor::new_get(|| 2).enumerable().configurable(),
+            )
+        }));
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            let run = |source: &str| -> i32 {
+                calls.set(0);
+                let object = Object::new(ctx.clone()).unwrap();
+                object.defer_prop("value", 7, false).unwrap();
+                object.defer_prop("attribute", 7, true).unwrap();
+                assert!(object.defer_prop("value", 7, false).is_err());
+                let _ = ctx.catch();
+                ctx.globals().set("o", object).unwrap();
+                ctx.eval(source).unwrap()
+            };
+            assert_eq!(run("'value' in o && Object.keys(o).join() === 'attribute' ? 1 : 0"), 1);
+            assert_eq!(calls.get(), 0);
+            assert_eq!(run("Object.create(o).value * 10 + o.attribute"), 12);
+            assert_eq!(
+                run("typeof Object.getOwnPropertyDescriptor(o, 'attribute').get === 'function' ? 1 : 0"),
+                1
+            );
+            assert_eq!(run("delete o.value; o.attribute + ('value' in o ? 10 : 0)"), 2);
+            fail.set(true);
+            assert_eq!(run("try { o.value } catch (e) { e.message === 'not now' ? 1 : 0 }"), 1);
+            assert_eq!(run("try { Object.create(o).value = {} } catch { 1 }"), 1);
+            fail.set(false);
+            calls.set(0);
+            assert_eq!(ctx.eval::<i32, _>("o.attribute").unwrap(), 2);
         });
     }
 }

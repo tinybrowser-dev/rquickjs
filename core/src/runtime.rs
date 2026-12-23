@@ -30,7 +30,7 @@ pub(crate) use r#async::InnerRuntime;
 pub use r#async::{AsyncRuntime, AsyncWeakRuntime};
 
 use crate::value::promise::PromiseHookType;
-use crate::{Ctx, Value};
+use crate::{Atom, Ctx, Object, Result, Value};
 
 /// The type of the promise hook.
 #[cfg(not(feature = "parallel"))]
@@ -61,6 +61,20 @@ pub type DynamicImportHandler =
 #[cfg(feature = "parallel")]
 pub type DynamicImportHandler =
     Box<dyn for<'a> Fn(Ctx<'a>, &str, &str, Option<Value<'a>>, Value<'a>) + Send + 'static>;
+
+/// The handler that defines a property which [`Object::defer_prop`](crate::Object::defer_prop)
+/// deferred, when something first uses it.
+///
+/// It receives the realm and the object of the property, its name, and the key it was deferred
+/// with. After an error the property stays deferred and its next use calls the handler again.
+#[cfg(not(feature = "parallel"))]
+pub type DeferredPropertyHandler =
+    Box<dyn for<'a> Fn(Ctx<'a>, Object<'a>, Atom<'a>, u32) -> Result<()> + 'static>;
+/// The handler that defines a property which [`Object::defer_prop`](crate::Object::defer_prop)
+/// deferred, when something first uses it.
+#[cfg(feature = "parallel")]
+pub type DeferredPropertyHandler =
+    Box<dyn for<'a> Fn(Ctx<'a>, Object<'a>, Atom<'a>, u32) -> Result<()> + Send + 'static>;
 
 /// The type of the interrupt handler.
 #[cfg(not(feature = "parallel"))]

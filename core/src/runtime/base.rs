@@ -2,8 +2,8 @@
 
 use super::{
     opaque::RuntimeOpaque, raw::RawRuntime, CanCompileStrings, DateNowHandler,
-    DynamicImportHandler, InterruptHandler, MemoryUsage, PromiseHook, RejectionTracker,
-    TimeZoneOffsetHandler,
+    DeferredPropertyHandler, DynamicImportHandler, InterruptHandler, MemoryUsage, PromiseHook,
+    RejectionTracker, TimeZoneOffsetHandler,
 };
 use crate::allocator::Allocator;
 #[cfg(feature = "loader")]
@@ -167,6 +167,15 @@ impl Runtime {
         module: StdResult<Promise<'js>, Value<'js>>,
     ) -> Result<()> {
         crate::module::finish_dynamic_import(ctx, token, module)
+    }
+
+    /// Set the closure that defines the properties [`Object::defer_prop`](crate::Object::defer_prop)
+    /// deferred. It must be set before the first one is deferred.
+    #[inline]
+    pub fn set_deferred_property_handler(&self, handler: DeferredPropertyHandler) {
+        unsafe {
+            self.inner.lock().set_deferred_property_handler(handler);
+        }
     }
 
     /// Set a closure which is regularly called by the engine when it is executing code.

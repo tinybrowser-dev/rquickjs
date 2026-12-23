@@ -1,6 +1,11 @@
 #![allow(dead_code, unused_imports)]
 use alloc::{boxed::Box, ffi::CString};
-use core::{mem, panic::AssertUnwindSafe, ptr::NonNull, result::Result as StdResult};
+use core::{
+    mem,
+    panic::AssertUnwindSafe,
+    ptr::{self, NonNull},
+    result::Result as StdResult,
+};
 #[cfg(feature = "parallel")]
 use std::sync::mpsc::Receiver;
 
@@ -11,14 +16,14 @@ use crate::allocator::{Allocator, AllocatorHolder};
 use crate::loader::{Loader, LoaderHolder, Resolver};
 use crate::{
     qjs::{self, size_t},
-    Ctx, Error, Result, Value,
+    Atom, Ctx, Error, Object, Result, Value,
 };
 
 use super::{
     job_error::{self, JobError},
     opaque::RuntimeOpaque,
-    CanCompileStrings, DateNowHandler, DynamicImportHandler, InterruptHandler, PromiseHook,
-    PromiseHookType, RejectionTracker, TimeZoneOffsetHandler,
+    CanCompileStrings, DateNowHandler, DeferredPropertyHandler, DynamicImportHandler,
+    InterruptHandler, PromiseHook, PromiseHookType, RejectionTracker, TimeZoneOffsetHandler,
 };
 
 const DUMP_BYTECODE_FINAL: u64 = 0x01;
@@ -462,6 +467,40 @@ impl RawRuntime {
             qjs::JS_GetRuntimeOpaque(self.rt.as_ptr()),
         );
         self.get_opaque().set_dynamic_import_handler(handler);
+    }
+
+    pub unsafe fn set_deferred_property_handler(&mut self, handler: DeferredPropertyHandler) {
+        unsafe extern "C" fn deferred_property_wrapper(
+            ctx: *mut qjs::JSContext,
+            this_obj: qjs::JSValueConst,
+            prop: qjs::JSAtom,
+            key: u32,
+            _opaque: *mut ::core::ffi::c_void,
+        ) -> ::core::ffi::c_int {
+            let ctx = Ctx::from_ptr(ctx);
+            ctx.handle_panic_exotic(AssertUnwindSafe(|| {
+                let object = Object::from_js_value_const(ctx.clone(), this_obj);
+                let name = Atom::from_atom_val_dup(ctx.clone(), prop);
+                match ctx.get_runtime_opaque().run_deferred_property_handler(
+                    ctx.clone(),
+                    object,
+                    name,
+                    key,
+                ) {
+                    Ok(()) => 0,
+                    Err(error) => {
+                        error.throw(&ctx);
+                        -1
+                    }
+                }
+            }))
+        }
+        self.get_opaque().set_deferred_property_handler(handler);
+        qjs::JS_SetDeferredPropertyFunc(
+            self.rt.as_ptr(),
+            Some(deferred_property_wrapper),
+            ptr::null_mut(),
+        );
     }
 
     /// Set a closure which is regularly called by the engine when it is executing code.

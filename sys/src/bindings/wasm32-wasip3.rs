@@ -1325,6 +1325,31 @@ unsafe extern "C" {
     ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
+    pub fn JS_DefineDeferredProperty(
+        ctx: *mut JSContext,
+        this_obj: JSValue,
+        prop: JSAtom,
+        key: u32,
+        enumerable: bool,
+    ) -> ::core::ffi::c_int;
+}
+pub type JSDeferredPropertyFunc = ::core::option::Option<
+    unsafe extern "C" fn(
+        ctx: *mut JSContext,
+        this_obj: JSValue,
+        prop: JSAtom,
+        key: u32,
+        opaque: *mut ::core::ffi::c_void,
+    ) -> ::core::ffi::c_int,
+>;
+unsafe extern "C" {
+    pub fn JS_SetDeferredPropertyFunc(
+        rt: *mut JSRuntime,
+        func: JSDeferredPropertyFunc,
+        opaque: *mut ::core::ffi::c_void,
+    );
+}
+unsafe extern "C" {
     pub fn JS_SetOpaque(obj: JSValue, opaque: *mut ::core::ffi::c_void) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {

@@ -1,6 +1,6 @@
 use crate::{
     class::{self, ffi::VTable, JsClass},
-    qjs, Ctx, Error, JsLifetime, Persistent, Value,
+    qjs, Atom, Ctx, Error, JsLifetime, Object, Persistent, Value,
 };
 use hashbrown::HashMap;
 
@@ -8,8 +8,9 @@ use super::{
     exotic::ExoticMethodsHolder,
     job_error::{Entry as JobErrorEntry, JobError, JobErrors},
     userdata::{UserDataGuard, UserDataMap},
-    CanCompileStrings, DateNowHandler, DynamicImportHandler, InterruptHandler, PromiseHook,
-    PromiseHookType, RejectionTracker, TimeZoneOffsetHandler, UserDataError,
+    CanCompileStrings, DateNowHandler, DeferredPropertyHandler, DynamicImportHandler,
+    InterruptHandler, PromiseHook, PromiseHookType, RejectionTracker, TimeZoneOffsetHandler,
+    UserDataError,
 };
 use alloc::boxed::Box;
 use core::{
@@ -54,6 +55,9 @@ pub(crate) struct RuntimeOpaque<'js> {
     /// The user provided dynamic import handler, if any.
     dynamic_import: UnsafeCell<Option<DynamicImportHandler>>,
 
+    /// The user provided deferred property handler, if any.
+    deferred_property: UnsafeCell<Option<DeferredPropertyHandler>>,
+
     /// The class id for rust classes.
     class_id: qjs::JSClassID,
     /// The class id for rust classes which can be called.
@@ -95,6 +99,8 @@ impl<'js> RuntimeOpaque<'js> {
             can_compile_strings: UnsafeCell::new(None),
 
             dynamic_import: UnsafeCell::new(None),
+
+            deferred_property: UnsafeCell::new(None),
 
             class_id: qjs::JS_INVALID_CLASS_ID,
             callable_class_id: qjs::JS_INVALID_CLASS_ID,
@@ -256,6 +262,22 @@ impl<'js> RuntimeOpaque<'js> {
         }
     }
 
+    pub fn set_deferred_property_handler(&self, handler: DeferredPropertyHandler) {
+        unsafe { (*self.deferred_property.get()) = Some(handler) }
+    }
+
+    pub fn run_deferred_property_handler<'a>(
+        &self,
+        ctx: Ctx<'a>,
+        object: Object<'a>,
+        name: Atom<'a>,
+        key: u32,
+    ) -> Result<(), Error> {
+        // The handler can run again before it returns, so it is only borrowed shared.
+        let handler = unsafe { (*self.deferred_property.get()).as_ref() };
+        handler.unwrap()(ctx, object, name, key)
+    }
+
     pub fn set_interrupt_handler(&self, interupt: Option<InterruptHandler>) {
         unsafe { (*self.interrupt_handler.get()) = interupt }
     }
@@ -399,6 +421,7 @@ impl<'js> RuntimeOpaque<'js> {
         self.time_zone_offset_handler.get_mut().take();
         self.date_now_handler.get_mut().take();
         self.can_compile_strings.get_mut().take();
+        self.deferred_property.get_mut().take();
         self.panic.take();
         let stale = self.job_errors.get_mut().take_all();
         drop(stale);
