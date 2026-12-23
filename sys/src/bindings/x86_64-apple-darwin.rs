@@ -1788,6 +1788,12 @@ unsafe extern "C" {
         pctx: *mut *mut JSContext,
     ) -> ::core::ffi::c_int;
 }
+unsafe extern "C" {
+    pub fn JS_SetJobState(ctx: *mut JSContext, state: JSValue);
+}
+unsafe extern "C" {
+    pub fn JS_GetJobState(ctx: *mut JSContext) -> JSValue;
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct JSSABTab {

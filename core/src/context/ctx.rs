@@ -354,6 +354,23 @@ impl<'js> Ctx<'js> {
         Error::Exception
     }
 
+    /// Set the host state that jobs and promise reactions created from now on run with.
+    ///
+    /// The engine restores the state of a job while it runs, and resets it to undefined after it.
+    /// This is the continuation state of
+    /// [HostMakeJobCallback](https://wicg.github.io/scheduling-apis/#sec-patches-html-hostmakejobcallback).
+    pub fn set_job_state(&self, state: Value<'js>) {
+        unsafe { qjs::JS_SetJobState(self.ctx.as_ptr(), state.into_js_value()) }
+    }
+
+    /// The host state of the running job, or undefined.
+    pub fn job_state(&self) -> Value<'js> {
+        unsafe {
+            let state = qjs::JS_GetJobState(self.ctx.as_ptr());
+            Value::from_js_value(self.clone(), state)
+        }
+    }
+
     /// Parse json into a JavaScript value.
     pub fn json_parse<S>(&self, json: S) -> Result<Value<'js>>
     where
@@ -671,6 +688,41 @@ fn position(value: core::ffi::c_int) -> u32 {
 #[cfg(test)]
 mod test {
     use crate::{CatchResultExt, JsLifetime};
+
+    #[test]
+    fn a_job_runs_with_the_state_it_was_created_with() {
+        use crate::{Context, Ctx, Function, Runtime, String as JsString, Value};
+
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            let state = Function::new(ctx.clone(), |ctx: Ctx<'_>| -> Option<String> {
+                ctx.job_state().as_string().and_then(|state| state.to_string().ok())
+            });
+            ctx.globals().set("state", state.unwrap()).unwrap();
+            ctx.eval::<(), _>(
+                "globalThis.seen = [];
+                 const { promise, resolve } = Promise.withResolvers();
+                 promise.then(() => seen.push('before ' + state()));",
+            )
+            .unwrap();
+            ctx.set_job_state(JsString::from_str(ctx.clone(), "task").unwrap().into_value());
+            ctx.eval::<(), _>(
+                "resolve();
+                 promise.then(() => seen.push('then ' + state()));
+                 (async () => { await null; await null; seen.push('await ' + state()); })();
+                 Promise.resolve({ then() { seen.push('thenable ' + state()); } });
+                 seen.push('sync ' + state());",
+            )
+            .unwrap();
+            ctx.set_job_state(Value::new_undefined(ctx.clone()));
+            while ctx.try_execute_pending_job().unwrap() {}
+            assert_eq!(
+                ctx.eval::<String, _>("seen.join() + ',after ' + state()").unwrap(),
+                "sync task,before undefined,then task,thenable task,await task,after undefined"
+            );
+        });
+    }
 
     #[test]
     fn stack_frames_report_the_running_script() {
