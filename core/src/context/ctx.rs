@@ -95,6 +95,15 @@ impl CompiledScript {
         CompiledScript(Cow::Borrowed(bytes))
     }
 
+    /// Wrap bytecode that was compiled ahead of time and read back at run time.
+    ///
+    /// # Safety
+    ///
+    /// The same as for [`CompiledScript::from_static`].
+    pub const unsafe fn from_vec(bytes: Vec<u8>) -> Self {
+        CompiledScript(Cow::Owned(bytes))
+    }
+
     /// The serialized bytecode.
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
@@ -226,6 +235,9 @@ impl<'js> Ctx<'js> {
     }
 
     /// Compile a script into QuickJS bytecode without executing it.
+    ///
+    /// The bytecode has no source, file name or line numbers. Its functions show up in a stack
+    /// trace by name only.
     pub fn compile_script<S: Into<Vec<u8>>>(
         &self,
         source: S,
@@ -247,7 +259,9 @@ impl<'js> Ctx<'js> {
         let compiled = unsafe { self.eval_raw(source, file_name, flag)? };
         let mut len = MaybeUninit::uninit();
         let buf = unsafe {
-            let write_flags = (qjs::JS_WRITE_OBJ_BYTECODE | qjs::JS_WRITE_OBJ_STRIP_SOURCE) as i32;
+            let write_flags = (qjs::JS_WRITE_OBJ_BYTECODE
+                | qjs::JS_WRITE_OBJ_STRIP_SOURCE
+                | qjs::JS_WRITE_OBJ_STRIP_DEBUG) as i32;
             let buf = qjs::JS_WriteObject(self.as_ptr(), len.as_mut_ptr(), compiled, write_flags);
             qjs::JS_FreeValue(self.as_ptr(), compiled);
             buf
