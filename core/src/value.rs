@@ -378,6 +378,17 @@ impl<'js> Value<'js> {
         unsafe { qjs::JS_PromiseState(self.ctx.as_ptr(), self.value) >= 0 }
     }
 
+    /// The class id of an object, or `None` for a primitive.
+    ///
+    /// Two objects with the same id have the same internal slots, so comparing
+    /// against the id of a known instance is a brand check that runs no
+    /// JavaScript and throws nothing.
+    #[inline]
+    pub fn class_id(&self) -> Option<qjs::JSClassID> {
+        let id = unsafe { qjs::JS_GetClassID(self.value) };
+        (id != qjs::JS_INVALID_CLASS_ID).then_some(id)
+    }
+
     /// Check if the value is an exception
     #[inline]
     pub fn is_exception(&self) -> bool {
