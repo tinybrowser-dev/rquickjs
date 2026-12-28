@@ -28,4 +28,12 @@ unsafe extern "C" {
         n_stack_levels: c_int,
         location: *mut JSStackFrameLocation,
     ) -> c_int;
+
+    /// The number of frames of the running JS stack.
+    pub fn JS_GetStackDepth(ctx: *mut JSContext) -> c_int;
+
+    /// The realm of the script function that runs in the frame
+    /// `n_stack_levels` above the innermost one, borrowed from that function.
+    /// Null when the frame runs no bytecode or there is no such frame.
+    pub fn JS_GetStackFrameRealm(ctx: *mut JSContext, n_stack_levels: c_int) -> *mut JSContext;
 }

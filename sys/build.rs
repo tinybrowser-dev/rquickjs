@@ -416,6 +416,8 @@ where
         .blocklist_function("JS_GetActiveFunctionRef")
         .blocklist_function("JS_IsConstructorCall")
         .blocklist_function("JS_GetStackFrameLocation")
+        .blocklist_function("JS_GetStackDepth")
+        .blocklist_function("JS_GetStackFrameRealm")
         .blocklist_type("JSStackFrameLocation")
         .blocklist_function("JS_SetTimeZoneOffsetHandler")
         .blocklist_type("JSTimeZoneOffsetHandler")

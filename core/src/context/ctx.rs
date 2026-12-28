@@ -620,6 +620,28 @@ impl<'js> Ctx<'js> {
         })
     }
 
+    /// The number of frames of the running JS stack, native ones included.
+    pub fn stack_depth(&self) -> usize {
+        // SAFETY: the context is alive, and the call only reads its stack.
+        let depth = unsafe { qjs::JS_GetStackDepth(self.as_ptr()) };
+        usize::try_from(depth).unwrap_or_default()
+    }
+
+    /// The realm of the script function that runs in the frame `stack_level`
+    /// levels above the innermost one, counted as in [`Ctx::stack_frame`].
+    ///
+    /// A host function runs in its own realm, so this is how it learns which
+    /// realm its caller belongs to. Returns `None` for a frame that runs no
+    /// bytecode and when there is no such frame.
+    pub fn stack_frame_realm(&self, stack_level: usize) -> Option<Ctx<'js>> {
+        let stack_level = core::ffi::c_int::try_from(stack_level).ok()?;
+        // SAFETY: the context is alive, and the call only reads its stack.
+        let realm = unsafe { qjs::JS_GetStackFrameRealm(self.as_ptr(), stack_level) };
+        // SAFETY: the running function keeps its realm alive, and `from_ptr`
+        // takes a reference of its own before it returns.
+        NonNull::new(realm).map(|realm| unsafe { Ctx::from_ptr(realm.as_ptr()) })
+    }
+
     /// Runs the quickjs garbage collector for a cycle.
     ///
     /// Quickjs uses reference counting with a collection cycle for cyclic references.
@@ -800,6 +822,39 @@ mod test {
             assert_eq!(fields(&frames[1])[1], "3");
             // Nothing runs above the top-level script.
             assert_eq!(frames[2], "none");
+        });
+    }
+
+    #[test]
+    fn a_host_function_reads_the_realms_of_the_scripts_that_called_it() {
+        use crate::{Context, Ctx, Function, Runtime};
+
+        fn address(ctx: &Ctx<'_>) -> usize {
+            ctx.as_raw().as_ptr() as usize
+        }
+
+        let runtime = Runtime::new().unwrap();
+        let caller = Context::full(&runtime).unwrap();
+        let callee = Context::full(&runtime).unwrap();
+        callee.with(|callee| {
+            let realms = Function::new(callee.clone(), |ctx: Ctx<'_>| -> Vec<Option<usize>> {
+                (0..=ctx.stack_depth())
+                    .map(|level| ctx.stack_frame_realm(level).as_ref().map(address))
+                    .collect()
+            })
+            .unwrap();
+            callee.globals().set("realms", realms).unwrap();
+            let read: Function = callee.eval("() => realms()").unwrap();
+            // SAFETY: both contexts belong to the runtime this scope locks.
+            let caller = unsafe { Ctx::from_raw(caller.as_raw()) };
+            caller.globals().set("read", read).unwrap();
+            let seen: Vec<Option<usize>> = caller.eval("read()").unwrap();
+            // The arrow function, the top-level script, and no frame above it.
+            assert_eq!(
+                seen,
+                [Some(address(&callee)), Some(address(&caller)), None],
+                "{seen:?}"
+            );
         });
     }
 
