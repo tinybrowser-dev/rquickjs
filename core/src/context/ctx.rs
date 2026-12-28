@@ -534,7 +534,7 @@ impl<'js> Ctx<'js> {
         RuntimeOpaque::from_runtime_ptr(qjs::JS_GetRuntime(self.ctx.as_ptr()))
     }
 
-    pub(crate) unsafe fn get_context_opaque(&self) -> &ContextOpaque<'js> {
+    pub(crate) unsafe fn get_context_opaque(&self) -> Option<&ContextOpaque<'js>> {
         ContextOpaque::from_context_ptr(self.ctx)
     }
 
@@ -711,7 +711,9 @@ mod test {
         let context = Context::full(&runtime).unwrap();
         context.with(|ctx| {
             let state = Function::new(ctx.clone(), |ctx: Ctx<'_>| -> Option<String> {
-                ctx.job_state().as_string().and_then(|state| state.to_string().ok())
+                ctx.job_state()
+                    .as_string()
+                    .and_then(|state| state.to_string().ok())
             });
             ctx.globals().set("state", state.unwrap()).unwrap();
             ctx.eval::<(), _>(
@@ -720,7 +722,11 @@ mod test {
                  promise.then(() => seen.push('before ' + state()));",
             )
             .unwrap();
-            ctx.set_job_state(JsString::from_str(ctx.clone(), "task").unwrap().into_value());
+            ctx.set_job_state(
+                JsString::from_str(ctx.clone(), "task")
+                    .unwrap()
+                    .into_value(),
+            );
             ctx.eval::<(), _>(
                 "resolve();
                  promise.then(() => seen.push('then ' + state()));
@@ -732,7 +738,8 @@ mod test {
             ctx.set_job_state(Value::new_undefined(ctx.clone()));
             while ctx.try_execute_pending_job().unwrap() {}
             assert_eq!(
-                ctx.eval::<String, _>("seen.join() + ',after ' + state()").unwrap(),
+                ctx.eval::<String, _>("seen.join() + ',after ' + state()")
+                    .unwrap(),
                 "sync task,before undefined,then task,thenable task,await task,after undefined"
             );
         });

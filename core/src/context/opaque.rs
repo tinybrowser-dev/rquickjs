@@ -26,8 +26,14 @@ impl<'js> ContextOpaque<'js> {
         }
     }
 
-    pub fn from_context_ptr<'a>(ptr: NonNull<qjs::JSContext>) -> &'a Self {
-        unsafe { &*qjs::JS_GetContextOpaque(ptr.as_ptr()).cast::<Self>() }
+    /// Returns `None` when the last `Context` handle is gone. QuickJS keeps the context
+    /// itself for as long as a function of its realm is reachable.
+    pub fn from_context_ptr<'a>(ptr: NonNull<qjs::JSContext>) -> Option<&'a Self> {
+        unsafe {
+            qjs::JS_GetContextOpaque(ptr.as_ptr())
+                .cast::<Self>()
+                .as_ref()
+        }
     }
 
     pub fn get_or_insert_prototype<C: JsClass<'js>>(

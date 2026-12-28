@@ -408,10 +408,11 @@ impl<'js, C: JsClass<'js>> Class<'js, C> {
 
         let prototype = Self::prototype(&ctx)?;
 
-        let prototype = prototype.map(|x| x.as_js_value()).unwrap_or(qjs::JS_NULL);
-        let val = unsafe {
-            ctx.handle_exception(qjs::JS_NewObjectProtoClass(ctx.as_ptr(), prototype, id))?
-        };
+        let raw = prototype
+            .as_ref()
+            .map_or(qjs::JS_NULL, |prototype| prototype.as_js_value());
+        let val =
+            unsafe { ctx.handle_exception(qjs::JS_NewObjectProtoClass(ctx.as_ptr(), raw, id))? };
 
         let ptr = Box::into_raw(Box::new(ClassCell::new(value)));
         unsafe { qjs::JS_SetOpaque(val, ptr.cast()) };
@@ -444,7 +445,10 @@ impl<'js, C: JsClass<'js>> Class<'js, C> {
     ///
     /// Returns `None` if the class is not yet registered or if the class doesn't have a prototype.
     pub fn prototype(ctx: &Ctx<'js>) -> Result<Option<Object<'js>>> {
-        unsafe { ctx.get_context_opaque().get_or_insert_prototype::<C>(ctx) }
+        match unsafe { ctx.get_context_opaque() } {
+            Some(opaque) => opaque.get_or_insert_prototype::<C>(ctx),
+            None => C::prototype(ctx),
+        }
     }
 
     /// Create a constructor for the current class using its definition.

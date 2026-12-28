@@ -1,5 +1,8 @@
 use alloc::boxed::Box;
-use core::{mem, ptr::NonNull};
+use core::{
+    mem,
+    ptr::{self, NonNull},
+};
 
 use crate::{context::opaque::ContextOpaque, qjs, Ref};
 
@@ -48,9 +51,11 @@ impl Drop for OwnedContext {
     fn drop(&mut self) {
         unsafe {
             if self.owns_opaque {
-                mem::drop(Box::from_raw(
+                let opaque = Box::from_raw(
                     qjs::JS_GetContextOpaque(self.ctx.as_ptr()).cast::<ContextOpaque>(),
-                ));
+                );
+                qjs::JS_SetContextOpaque(self.ctx.as_ptr(), ptr::null_mut());
+                mem::drop(opaque);
             }
             qjs::JS_FreeContext(self.ctx.as_ptr());
         }
