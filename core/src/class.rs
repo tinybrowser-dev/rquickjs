@@ -572,6 +572,72 @@ impl<'js, C: JsClass<'js>> Class<'js, C> {
     }
 }
 
+/// Fast read-only `u32` property reader for [`Class::getter_u32_or`].
+pub trait ClassU32Getter {
+    /// Return the property's `u32` value without re-entering JavaScript.
+    fn get_u32(&self) -> u32;
+}
+
+impl<'js, C: JsClass<'js> + ClassU32Getter> Class<'js, C> {
+    /// Build a JS getter that reads a `u32` directly from `C` instances and
+    /// delegates all other receivers to `fallback`.
+    pub fn getter_u32_or(
+        ctx: Ctx<'js>,
+        fallback: crate::Function<'js>,
+    ) -> Result<crate::Function<'js>> {
+        unsafe extern "C" fn call<'js, C: JsClass<'js> + ClassU32Getter>(
+            ctx: *mut qjs::JSContext,
+            this_val: qjs::JSValue,
+            _argc: qjs::c_int,
+            _argv: *mut qjs::JSValue,
+            magic: qjs::c_int,
+            func_data: *mut qjs::JSValue,
+        ) -> qjs::JSValue {
+            // SAFETY: magic is the JSClassID registered for C in this runtime.
+            let ptr = unsafe { qjs::JS_GetOpaque(this_val, magic as qjs::JSClassID) };
+            if !ptr.is_null() {
+                // SAFETY: Every object with C's JSClassID stores a live ClassCell.
+                let v_table = unsafe { (*ptr.cast::<ClassCell<()>>()).v_table };
+                if core::ptr::eq(v_table, VTable::get::<C>()) || v_table.is_of_class::<C>() {
+                    // SAFETY: v_table matched C, so the payload is ClassCell<JsCell<C>>.
+                    let cell = unsafe { &(*ptr.cast::<ClassCell<JsCell<'js, C>>>()).data };
+                    if let Ok(borrow) = cell.try_borrow() {
+                        let val = borrow.get_u32();
+                        return if val <= i32::MAX as u32 {
+                            qjs::JS_MKVAL(qjs::JS_TAG_INT, val as i32)
+                        } else {
+                            qjs::JS_NewFloat64(f64::from(val))
+                        };
+                    }
+                }
+            }
+            // SAFETY: func_data points to the 1-element fallback JSValue owned by QuickJS.
+            unsafe { qjs::JS_Call(ctx, *func_data, this_val, 0, core::ptr::null_mut()) }
+        }
+
+        // SAFETY: ctx is live and class_id registers or reads C's JSClassID.
+        let id = unsafe { class_id::<C>(&ctx)? };
+        let mut data = [fallback.as_raw()];
+        // SAFETY: ctx is live; JS_NewCFunctionData duplicates data[0] and traces it in GC.
+        let raw = unsafe {
+            qjs::JS_NewCFunctionData(
+                ctx.as_ptr(),
+                Some(call::<'js, C>),
+                0,
+                id as qjs::c_int,
+                1,
+                data.as_mut_ptr(),
+            )
+        };
+        // SAFETY: raw is owned by this context; handle_exception converts exceptions to Err.
+        let value = unsafe { ctx.handle_exception(raw)? };
+        // SAFETY: value is the newly created callable object.
+        Ok(crate::Function(unsafe {
+            Object::from_js_value(ctx, value)
+        }))
+    }
+}
+
 impl<'js> Object<'js> {
     /// Returns if the object is of a certain Rust class.
     pub fn instance_of<C: JsClass<'js>>(&self) -> bool {
