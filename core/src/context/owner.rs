@@ -51,10 +51,11 @@ impl Drop for OwnedContext {
     fn drop(&mut self) {
         unsafe {
             if self.owns_opaque {
-                let opaque = Box::from_raw(
+                let mut opaque = Box::from_raw(
                     qjs::JS_GetContextOpaque(self.ctx.as_ptr()).cast::<ContextOpaque>(),
                 );
                 qjs::JS_SetContextOpaque(self.ctx.as_ptr(), ptr::null_mut());
+                opaque.clear();
                 mem::drop(opaque);
             }
             qjs::JS_FreeContext(self.ctx.as_ptr());

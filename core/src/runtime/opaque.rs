@@ -1,16 +1,16 @@
 use crate::{
     class::{self, ffi::VTable, JsClass},
-    qjs, Atom, Ctx, Error, JsLifetime, Object, Persistent, Value,
+    qjs,
+    userdata::{UserDataGuard, UserDataMap},
+    Atom, Ctx, Error, JsLifetime, Object, Persistent, UserDataError, Value,
 };
 use hashbrown::HashMap;
 
 use super::{
     exotic::ExoticMethodsHolder,
     job_error::{Entry as JobErrorEntry, JobError, JobErrors},
-    userdata::{UserDataGuard, UserDataMap},
     CanCompileStrings, DateNowHandler, DeferredPropertyHandler, DynamicImportHandler,
     InterruptHandler, PromiseHook, PromiseHookType, RejectionTracker, TimeZoneOffsetHandler,
-    UserDataError,
 };
 use alloc::boxed::Box;
 use core::{

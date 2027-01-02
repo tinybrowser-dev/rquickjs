@@ -118,6 +118,10 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=CARGO_CFG_SANITIZE");
 
+    // The sources are copied to `OUT_DIR` and compiled from there, so watch the originals.
+    println!("cargo:rerun-if-changed=quickjs");
+    println!("cargo:rerun-if-changed=quickjs.bind.h");
+
     let src_dir = Path::new("quickjs");
 
     let out_dir = env::var("OUT_DIR").expect("No OUT_DIR env var is set by cargo");
@@ -136,6 +140,7 @@ fn main() {
         "list.h",
         "quickjs-atom.h",
         "quickjs-opcode.h",
+        "quickjs-wasm.h",
         "quickjs-c-atomics.h",
         "quickjs.h",
     ];
@@ -209,6 +214,11 @@ fn main() {
     }
 
     if is_wasm_unknown {
+        // cutils.h only calls malloc_usable_size on the platforms it lists and
+        // returns 0 elsewhere, which leaves large allocations out of the memory
+        // limit. __GLIBC__ affects nothing else in the sources built here.
+        defines.push(("__GLIBC__".into(), None));
+
         println!("cargo:rerun-if-changed=vendor/wasi-libc/include");
         let vendor_include = Path::new("vendor/wasi-libc/include")
             .canonicalize()
@@ -234,6 +244,11 @@ fn main() {
         fs::copy(source, out_dir.join(file))
             .expect("Unable to copy source; try 'git submodule update --init'");
     }
+    fs::write(
+        out_dir.join("atoms.rs"),
+        atom_constants(&fs::read_to_string(src_dir.join("quickjs-atom.h")).unwrap()),
+    )
+    .unwrap();
     println!("cargo:rerun-if-changed=quickjs.bind.h");
     fs::copy("quickjs.bind.h", out_dir.join("quickjs.bind.h")).expect("Unable to copy source");
 
@@ -301,6 +316,19 @@ fn main() {
     if !has_atomic64 && target_os == "linux" {
         println!("cargo:rustc-link-lib=atomic");
     }
+}
+
+fn atom_constants(header: &str) -> String {
+    let names = header.lines().filter_map(|line| {
+        let (name, _) = line.strip_prefix("DEF(")?.split_once(',')?;
+        Some(format!("JS_ATOM_{name}"))
+    });
+    std::iter::once("__JS_ATOM_NULL".to_owned())
+        .chain(names)
+        .chain(std::iter::once("JS_ATOM_END".to_owned()))
+        .enumerate()
+        .map(|(number, name)| format!("pub const {name}: u32 = {number};\n"))
+        .collect()
 }
 
 fn feature_to_cargo(name: impl AsRef<str>) -> String {
@@ -378,6 +406,7 @@ where
                 "cargo:warning=using bundled bindings for host target `{}` instead of running bindgen (enable the `update-bindings` feature to regenerate)",
                 target
             );
+            println!("cargo:rerun-if-changed={}", bundled.display());
             fs::copy(&bundled, out_dir.join("bindings.rs"))
                 .expect("Unable to copy bundled bindings");
             return;
